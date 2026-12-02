@@ -98,17 +98,17 @@ export default function ProfilePage() {
           {guestMode ? <span className="profile-guest-badge">Guest preview</span> : null}
         </section>
 
-        <Link href="/wallet" className={`profile-points-card ${focusOnLight}`}>
+        <Link href="/glocal-events" className={`profile-points-card ${focusOnLight}`}>
           <span>
             <span className="profile-points-label">Glocal Points</span>
             <span className="profile-points-value">
               {session.points}
               <span>GP</span>
             </span>
-            <span className="profile-points-note">Redeem for festival treats</span>
+            <span className="profile-points-note">Earn and redeem festival rewards</span>
           </span>
           <span className="profile-points-action">
-            Open wallet <ChevronRight size={14} aria-hidden="true" />
+            Explore rewards <ChevronRight size={14} aria-hidden="true" />
           </span>
         </Link>
 

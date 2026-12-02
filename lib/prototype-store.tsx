@@ -10,12 +10,14 @@ import {
 } from 'react';
 import {
   demoActivities,
+  demoEvents,
   demoNotifications,
   demoSession,
 } from './demo-data';
 import type {
   AppNotification,
   CartItem,
+  FestivalEvent,
   PointActivity,
   Program,
   Session,
@@ -29,6 +31,8 @@ type PrototypeValue = {
   activities: PointActivity[];
   notifications: AppNotification[];
   programs: Program[];
+  events: FestivalEvent[];
+  registeredEventIds: string[];
   cart: CartItem[];
   setGuestMode: (guest: boolean) => void;
   claimActivity: (id: string) => { ok: boolean; points: number; message: string };
@@ -43,6 +47,8 @@ type PrototypeValue = {
   ) => { ok: boolean; message: string; code?: string };
   toggleProgram: (event: Program) => void;
   removeProgram: (id: string) => void;
+  registerEvent: (id: string) => void;
+  cancelEventRegistration: (id: string) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   clearNotifications: () => void;
@@ -61,6 +67,8 @@ const initialPrograms: Program[] = [
     day: 'Thu 19',
   },
 ];
+
+const initialEventRegistrations = ['e-2'];
 
 function freshSession(): Session {
   return {
@@ -87,6 +95,9 @@ export function PrototypeProvider({ children }: { children: ReactNode }) {
   const [activities, setActivities] = useState<PointActivity[]>(freshActivities);
   const [notifications, setNotifications] = useState<AppNotification[]>(freshNotifications);
   const [programs, setPrograms] = useState<Program[]>(initialPrograms);
+  const [registeredEventIds, setRegisteredEventIds] = useState<string[]>(
+    initialEventRegistrations,
+  );
   const [cart, setCart] = useState<CartItem[]>([]);
 
   const claimActivity = useCallback((id: string) => {
@@ -224,6 +235,16 @@ export function PrototypeProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const registerEvent = useCallback((id: string) => {
+    setRegisteredEventIds((previous) =>
+      previous.includes(id) ? previous : [...previous, id],
+    );
+  }, []);
+
+  const cancelEventRegistration = useCallback((id: string) => {
+    setRegisteredEventIds((previous) => previous.filter((eventId) => eventId !== id));
+  }, []);
+
   const markNotificationRead = useCallback((id: string) => {
     setNotifications((previous) =>
       previous.map((item) => (item.id === id ? { ...item, read: true } : item)),
@@ -254,6 +275,7 @@ export function PrototypeProvider({ children }: { children: ReactNode }) {
     setActivities(freshActivities());
     setNotifications(freshNotifications());
     setPrograms(initialPrograms);
+    setRegisteredEventIds(initialEventRegistrations);
     setCart([]);
   }, []);
 
@@ -264,6 +286,8 @@ export function PrototypeProvider({ children }: { children: ReactNode }) {
       activities,
       notifications,
       programs,
+      events: demoEvents,
+      registeredEventIds,
       cart,
       setGuestMode,
       claimActivity,
@@ -274,6 +298,8 @@ export function PrototypeProvider({ children }: { children: ReactNode }) {
       redeemReward,
       toggleProgram,
       removeProgram,
+      registerEvent,
+      cancelEventRegistration,
       markNotificationRead,
       markAllNotificationsRead,
       clearNotifications,
@@ -286,6 +312,7 @@ export function PrototypeProvider({ children }: { children: ReactNode }) {
       activities,
       notifications,
       programs,
+      registeredEventIds,
       cart,
       claimActivity,
       addToCart,
@@ -295,6 +322,8 @@ export function PrototypeProvider({ children }: { children: ReactNode }) {
       redeemReward,
       toggleProgram,
       removeProgram,
+      registerEvent,
+      cancelEventRegistration,
       markNotificationRead,
       markAllNotificationsRead,
       clearNotifications,

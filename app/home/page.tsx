@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   ArrowUpRight,
   Bell,
+  CalendarCheck2,
   CalendarDays,
   ChevronRight,
   ClipboardList,
@@ -16,9 +17,11 @@ import {
   Trophy,
   Wallet,
 } from '@/components/icons';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppShell } from '@/components/AppShell';
+import { glocalAPI } from '@/lib/glocal';
 import { usePrototype } from '@/lib/prototype-store';
+import { getToken } from '@/lib/storage';
 import type { AppNotification, Session } from '@/lib/types';
 
 const guestTiles: { label: string; href: string; icon: ReactNode; badge?: string }[] = [
@@ -34,7 +37,7 @@ const guestTiles: { label: string; href: string; icon: ReactNode; badge?: string
     href: '/schedule',
     icon: <CalendarDays className="h-7 w-7 text-[#3F4B55]" />,
   },
-  { label: 'Result', href: '/results', icon: <Trophy className="h-7 w-7 text-[#3F4B55]" /> },
+  { label: 'Result', href: '/guestresult', icon: <Trophy className="h-7 w-7 text-[#3F4B55]" /> },
   { label: 'Support', href: '/support', icon: <LifeBuoy className="h-7 w-7 text-[#3F4B55]" /> },
   { label: 'Notification', href: '/notifications', icon: <Bell className="h-7 w-7 text-[#3F4B55]" /> },
 ];
@@ -43,7 +46,7 @@ const participantTiles: { label: string; href: string; icon: ReactNode }[] = [
   { label: 'My Program', href: '/programs', icon: <ClipboardList className="h-7 w-7 text-[#16824C]" /> },
   { label: 'Live', href: '/live', icon: <Radio className="h-7 w-7 text-[#16824C]" /> },
   { label: 'Schedule', href: '/schedule', icon: <CalendarDays className="h-7 w-7 text-[#16824C]" /> },
-  { label: 'Map', href: '/map', icon: <MapPin className="h-7 w-7 text-[#16824C]" /> },
+  { label: 'Events', href: '/event', icon: <CalendarCheck2 className="h-7 w-7 text-[#16824C]" /> },
   { label: 'Store', href: '/store', icon: <ShoppingBag className="h-7 w-7 text-[#16824C]" /> },
   { label: 'Glocal Wallet', href: '/wallet', icon: <Wallet className="h-7 w-7 text-[#16824C]" /> },
 ];
@@ -53,7 +56,7 @@ const highlights = [
     title: 'Earn Glocal Points',
     subtitle: 'Participate and claim your rewards',
     image: '/images/1.jpg.jpeg',
-    href: '/points',
+    href: '/glocal-events',
     action: false,
   },
   {
@@ -64,10 +67,10 @@ const highlights = [
     action: true,
   },
   {
-    title: 'Your festival, your story',
-    subtitle: "See what's happening around you",
+    title: 'Visit the Glocal Store',
+    subtitle: 'Rewards worth the walk',
     image: '/images/3.jpg.jpeg',
-    href: '/map',
+    href: '/store',
     action: false,
   },
 ];
@@ -209,9 +212,30 @@ function ParticipantHome({ session }: { session: Session }) {
   const [highlight, setHighlight] = useState(1);
   const [dragOffset, setDragOffset] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
   const startX = useRef<number | null>(null);
   const moved = useRef(false);
   const suppressClick = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadWallet() {
+      if (!getToken()) return;
+      try {
+        const res = await glocalAPI.getWallet();
+        const data = res.data as { balance?: number } | undefined;
+        if (!cancelled && typeof data?.balance === 'number') {
+          setWalletBalance(data.balance);
+        }
+      } catch {
+        // keep fallback to session.points
+      }
+    }
+    void loadWallet();
+    return () => {
+      cancelled = true;
+    };
+  }, [session.jamiaId]);
 
   const finishDrag = (clientX?: number) => {
     if (startX.current === null) return;
@@ -227,6 +251,8 @@ function ParticipantHome({ session }: { session: Session }) {
     setDragging(false);
     setDragOffset(0);
   };
+
+  const points = walletBalance ?? session.points;
 
   return (
     <AppShell showBottomNav>
@@ -253,17 +279,17 @@ function ParticipantHome({ session }: { session: Session }) {
             <p className="participant-name">{session.name.toUpperCase()}</p>
             <p className="participant-id">ID: {session.jamiaId}</p>
             <div className="home-points">
-              <strong>{session.points}</strong><span>GP</span>
+              <strong>{points}</strong><span>GP</span>
             </div>
           </div>
           <div className="coin-pair" aria-hidden="true">
             <Image src="/images/gcoins.png" alt="" width={112} height={84} />
           </div>
           <div className="wallet-actions">
-            <Link href="/points" className="redeem-button">
+            <Link href="/glocal-redeem" className="redeem-button">
               <QrCode size={19} strokeWidth={2} aria-hidden="true" /> Scan to redeem
             </Link>
-            <Link href="/points" className="earn-button">
+            <Link href="/glocal-events" className="earn-button">
               Earn points <ChevronRight size={18} strokeWidth={2} aria-hidden="true" />
             </Link>
           </div>
@@ -369,6 +395,24 @@ function ParticipantHome({ session }: { session: Session }) {
               />
             ))}
           </div>
+        </section>
+
+        <section className="mx-4 mt-5">
+          <Link
+            href="/map"
+            className="flex min-h-[56px] items-center gap-3 rounded-[18px] border border-[#dce8e0] bg-white px-4 transition-transform duration-150 active:scale-[0.98]"
+          >
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[14px] bg-[#eaf5ed] text-[#16824c]">
+              <MapPin className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[12px] font-extrabold text-[#1b5237]">View Map</span>
+              <span className="mt-0.5 block text-[9px] text-[#87958c]">
+                Stage directions and venue locations
+              </span>
+            </span>
+            <ChevronRight size={17} strokeWidth={2.4} className="text-[#7c9185]" aria-hidden="true" />
+          </Link>
         </section>
       </div>
     </AppShell>

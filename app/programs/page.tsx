@@ -1,18 +1,23 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   CalendarCheck2,
   ChevronLeft,
   Clock3,
   MapPin,
+  RefreshCw,
   RotateCcw,
   Trash2,
   X,
 } from '@/components/icons';
 import { AppShell } from '@/components/AppShell';
+import { messageFromError } from '@/lib/api';
+import { dataAPI } from '@/lib/data-api';
+import type { MockProgram } from '@/lib/mock-data';
 import { usePrototype } from '@/lib/prototype-store';
+import { getStudent } from '@/lib/storage';
 import type { Program } from '@/lib/types';
 
 const focusOnDark =
@@ -29,20 +34,121 @@ const monthLabels = [
   'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC',
 ];
 
+const CACHE_PREFIX = 'programs_cache_';
+
 function dateTile(day: string) {
   const match = day.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (!match) return { month: day.slice(0, 3).toUpperCase(), number: day };
+  if (match) {
+    return {
+      month: monthLabels[Number(match[2]) - 1] ?? '',
+      number: match[1],
+    };
+  }
+
+  const named = day.match(/(\d{1,2})\s+([A-Za-z]{3,})/);
+  if (named) {
+    const month = named[2].slice(0, 3).toUpperCase();
+    return {
+      month: monthLabels.includes(month) ? month : month,
+      number: named[1],
+    };
+  }
+
+  return { month: day.slice(0, 3).toUpperCase(), number: day };
+}
+
+function formatTime(value: string) {
+  const match = value.match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return value;
+  const date = new Date();
+  date.setHours(Number(match[1]), Number(match[2]), 0, 0);
+  return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+}
+
+function toProgram(item: MockProgram): Program {
   return {
-    month: monthLabels[Number(match[2]) - 1] ?? '',
-    number: match[1],
+    id: item.id,
+    title: item.program,
+    venue: item.venue,
+    start: formatTime(item.start_time),
+    day: item.event_date,
   };
 }
 
+function readCache(jamiaNo: string): Program[] | null {
+  if (typeof window === 'undefined') return null;
+  const raw = window.localStorage.getItem(`${CACHE_PREFIX}${jamiaNo}`);
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as Program[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCache(jamiaNo: string, programs: Program[]) {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(`${CACHE_PREFIX}${jamiaNo}`, JSON.stringify(programs));
+}
+
 export default function ProgramsPage() {
-  const { programs, removeProgram, toggleProgram } = usePrototype();
+  const { programs: fallbackPrograms, removeProgram, toggleProgram } = usePrototype();
+  const [remotePrograms, setRemotePrograms] = useState<Program[] | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [removed, setRemoved] = useState<Program | null>(null);
+  const [error, setError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+
+  const programs = remotePrograms ?? fallbackPrograms;
+
+  const refreshPrograms = useCallback(async () => {
+    const jamiaNo = getStudent()?.jamiaNo;
+    if (!jamiaNo) {
+      setRemotePrograms(null);
+      return;
+    }
+
+    setRefreshing(true);
+    try {
+      const result = await dataAPI.getMyPrograms(jamiaNo);
+      if (!result.success || !Array.isArray(result.data)) {
+        throw new Error(result.message ?? 'Unable to load programs.');
+      }
+      const next = result.data.map(toProgram);
+      setRemotePrograms(next);
+      writeCache(jamiaNo, next);
+      setError('');
+    } catch (caught) {
+      setError(messageFromError(caught, 'Unable to load programs.'));
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function load() {
+      // Defer so mounting the page does not set state directly inside the effect.
+      await Promise.resolve();
+      if (!active) return;
+
+      const jamiaNo = getStudent()?.jamiaNo;
+      if (!jamiaNo) return;
+
+      const cached = readCache(jamiaNo);
+      if (cached && active) setRemotePrograms(cached);
+
+      await refreshPrograms();
+    }
+
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [refreshPrograms]);
 
   useEffect(() => {
     if (!removed) return;
@@ -60,15 +166,33 @@ export default function ProgramsPage() {
 
   function confirmRemove() {
     if (!confirmProgram) return;
-    removeProgram(confirmProgram.id);
-    setRemoved(confirmProgram);
-    if (detailId === confirmProgram.id) setDetailId(null);
+    const target = confirmProgram;
+
+    if (remotePrograms !== null) {
+      setRemotePrograms((prev) =>
+        prev ? prev.filter((item) => item.id !== target.id) : prev,
+      );
+      void dataAPI.unregisterEvent(target.id).catch(() => undefined);
+    } else {
+      removeProgram(target.id);
+    }
+
+    setRemoved(target);
+    if (detailId === target.id) setDetailId(null);
     setConfirmId(null);
   }
 
   function undoRemove() {
     if (!removed) return;
-    toggleProgram(removed);
+    const target = removed;
+
+    if (remotePrograms !== null) {
+      setRemotePrograms((prev) => (prev ? [...prev, target] : prev));
+      void dataAPI.registerEvent(target.id).catch(() => undefined);
+    } else {
+      toggleProgram(target);
+    }
+
     setRemoved(null);
   }
 
@@ -137,10 +261,34 @@ export default function ProgramsPage() {
           </div>
         ) : null}
 
+        {error ? (
+          <div
+            role="alert"
+            className="mx-4 mt-3 rounded-[14px] border border-[#f0d6d2] bg-[#fdf0ee] px-3 py-2.5 text-[10px] font-semibold leading-snug text-[#a83d33]"
+          >
+            {error}
+          </div>
+        ) : null}
+
         <section className="mt-5 px-4" aria-label="Registered programs">
           <div className="mb-2.5 flex items-center justify-between gap-3">
             <h2 className="text-[14px] font-bold text-[#1b5237]">Registered programs</h2>
-            <span className="text-[9px] text-[#8a978f]">{programs.length} saved</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[9px] text-[#8a978f]">{programs.length} saved</span>
+              <button
+                type="button"
+                onClick={() => void refreshPrograms()}
+                disabled={refreshing}
+                aria-label="Refresh registered programs"
+                className={`grid h-6 w-6 place-items-center rounded-full text-[#8a978f] transition-colors hover:bg-[#edf7f0] hover:text-[#16814d] disabled:opacity-50 ${focusOnLight}`}
+              >
+                <RefreshCw
+                  size={12}
+                  className={refreshing ? 'animate-spin' : undefined}
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
           </div>
 
           {programs.length === 0 ? (

@@ -94,6 +94,27 @@ export type PointActivity = {
   description: string;
   claimed: boolean;
   when?: string;
+  requiresRegistration?: boolean;
+  registrationEventId?: string;
+};
+
+export type FestivalEvent = {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  venue: string;
+  organizer: string;
+  image: string;
+  tag?: string;
+};
+
+export type RedeemLine = {
+  name: string;
+  quantity: number;
 };
 
 export type Dashboard = {

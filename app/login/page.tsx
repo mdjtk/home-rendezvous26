@@ -6,25 +6,52 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { AppShell } from '@/components/AppShell';
+import { messageFromError } from '@/lib/api';
+import { dataAPI } from '@/lib/data-api';
+import { useAuth } from '@/lib/auth';
+import { extractJamiaNo } from '@/lib/qr';
 import { usePrototype } from '@/lib/prototype-store';
+import { saveStudent } from '@/lib/storage';
 
 export default function LoginPage() {
   const router = useRouter();
+  const { refreshAuth } = useAuth();
   const { setGuestMode, updateProfile } = usePrototype();
   const [participantId, setParticipantId] = useState('');
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  function continueWithId(event: FormEvent<HTMLFormElement>) {
+  async function continueWithId(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const id = participantId.trim();
+    const id = extractJamiaNo(participantId).toUpperCase();
     if (!id) {
       setError('Enter your Participant ID to continue.');
       return;
     }
-    // Prototype only — no authentication or network request.
-    updateProfile({ jamiaId: id.toUpperCase() });
-    setGuestMode(false);
-    router.push('/onboarding');
+
+    setBusy(true);
+    setError('');
+    try {
+      const result = await dataAPI.verifyParticipant(id);
+      if (!result.status || !result.token || !result.student) {
+        setError(result.message ?? 'Sign-in failed. Please try again.');
+        return;
+      }
+
+      saveStudent(result.token, result.student);
+      refreshAuth();
+      updateProfile({
+        jamiaId: result.student.jamiaNo ?? id,
+        name: result.student.name,
+        campus: result.student.campus,
+      });
+      setGuestMode(false);
+      router.push('/onboarding');
+    } catch (caught) {
+      setError(messageFromError(caught, 'Unable to sign in right now.'));
+    } finally {
+      setBusy(false);
+    }
   }
 
   function enterAsGuest() {
@@ -93,10 +120,11 @@ export default function LoginPage() {
 
             <button
               type="submit"
-              className="relative mt-3 flex min-h-[56px] w-full items-center justify-center overflow-hidden rounded-[16px] bg-[#113B61] px-12 text-[14px] font-bold tracking-[-0.01em] text-white shadow-[0_12px_24px_-14px_rgba(17,59,97,0.85)] transition duration-150 hover:bg-[#0E3356] active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18BB46]"
+              disabled={busy}
+              className="relative mt-3 flex min-h-[56px] w-full items-center justify-center overflow-hidden rounded-[16px] bg-[#113B61] px-12 text-[14px] font-bold tracking-[-0.01em] text-white shadow-[0_12px_24px_-14px_rgba(17,59,97,0.85)] transition duration-150 hover:bg-[#0E3356] active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18BB46] disabled:opacity-70"
             >
               <span className="absolute inset-y-3 left-0 w-[3px] rounded-r-full bg-[#18BB46]" />
-              Continue
+              {busy ? 'Signing in...' : 'Continue'}
               <ArrowUpRight className="absolute right-5 h-[16px] w-[16px] text-white/60" aria-hidden="true" />
             </button>
           </form>
@@ -118,7 +146,7 @@ export default function LoginPage() {
           </button>
 
           <p className="mt-3 text-center text-[10px] leading-relaxed text-[#7C8791]">
-            Prototype sign-in · no password or verification needed
+            Demo sign-in · try 2025JM122, 2025JM118 or 2025JM131
           </p>
         </div>
       </div>

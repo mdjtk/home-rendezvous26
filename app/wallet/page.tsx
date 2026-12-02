@@ -23,8 +23,10 @@ import {
 } from '@/components/icons';
 import type { AppIcon } from '@/components/icons';
 import { AppShell } from '@/components/AppShell';
+import { glocalAPI } from '@/lib/glocal';
 import { usePrototype } from '@/lib/prototype-store';
-import type { TransactionKind } from '@/lib/types';
+import { getToken } from '@/lib/storage';
+import type { Transaction, TransactionKind } from '@/lib/types';
 
 type Reward = {
   id: string;
@@ -180,15 +182,40 @@ export default function WalletPage() {
   const [generatedAt, setGeneratedAt] = useState('');
   const [selectedReward, setSelectedReward] = useState<Reward | null>(null);
   const [redeemed, setRedeemed] = useState<{ reward: Reward; code: string } | null>(null);
+  const [apiBalance, setApiBalance] = useState<number | null>(null);
+  const [apiTx, setApiTx] = useState<Transaction[]>([]);
 
-  const earned = session.transactions
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      if (!getToken()) return;
+      try {
+        const [w, t] = await Promise.all([
+          glocalAPI.getWallet(),
+          glocalAPI.getTransactions(30, 0),
+        ]);
+        if (cancelled) return;
+        const wData = w.data as { balance?: number; earned?: number; redeemed?: number } | undefined;
+        if (typeof wData?.balance === 'number') setApiBalance(wData.balance);
+        if (t.status && Array.isArray(t.data)) setApiTx(t.data as Transaction[]);
+      } catch {
+        // fallback to prototype
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, []);
+
+  const balance = apiBalance ?? session.points;
+  const txSource = apiTx.length > 0 ? apiTx : session.transactions;
+  const earned = txSource
     .filter((transaction) => transaction.points > 0)
     .reduce((sum, transaction) => sum + transaction.points, 0);
-  const redeemedPoints = session.transactions
+  const redeemedPoints = txSource
     .filter((transaction) => transaction.points < 0)
     .reduce((sum, transaction) => sum + Math.abs(transaction.points), 0);
 
-  const transactions = session.transactions.filter(
+  const transactions = txSource.filter(
     (transaction) => filter === 'all' || transaction.kind === filter,
   );
 
@@ -379,7 +406,7 @@ export default function WalletPage() {
             </p>
             <p className="mb-[1px] mt-[19px] text-[10px] text-[#bbd0c3]">Your balance</p>
             <div className="flex items-baseline gap-[6px] text-[39px] font-[750] leading-none tracking-[-1.7px]">
-              {session.points}
+              {balance}
               <span className="text-[12px] font-[700] tracking-normal text-[#dce88b]">GP</span>
             </div>
           </div>
@@ -510,11 +537,11 @@ export default function WalletPage() {
               </h2>
             </div>
             <span className="inline-flex items-center gap-1 text-[10px] font-[750] text-[#157b49]">
-              <Coins size={13} aria-hidden="true" /> {session.points}
+              <Coins size={13} aria-hidden="true" /> {balance}
             </span>
           </div>
 
-          {session.points === 0 ? (
+          {balance === 0 ? (
             <div className="mt-[9px] flex flex-col items-center rounded-[15px] border border-[#e0e9e3] bg-white px-5 py-7 text-center">
               <span className="grid h-[40px] w-[40px] place-items-center rounded-[12px] bg-[#eaf7ef] text-[#187b4b]">
                 <Gift size={20} aria-hidden="true" />
@@ -542,7 +569,7 @@ export default function WalletPage() {
             <div className="mt-[9px] flex flex-col gap-[9px]">
               {rewards.map((reward) => {
                 const Icon = reward.icon;
-                const affordable = session.points >= reward.cost;
+                const affordable = balance >= reward.cost;
                 return (
                   <button
                     key={reward.id}
@@ -574,7 +601,7 @@ export default function WalletPage() {
                       </span>
                       {!affordable ? (
                         <span className="block text-[8px] font-[700] text-[#b64235]">
-                          need {reward.cost - session.points}
+                          need {reward.cost - balance}
                         </span>
                       ) : null}
                     </span>
@@ -624,7 +651,7 @@ export default function WalletPage() {
                 {selectedReward.cost} Glocal Coins
               </p>
               <p className="mt-1 text-[9px] font-[650] text-[#89968f]">
-                Your balance: {session.points} coins
+                Your balance: {balance} coins
               </p>
             </div>
             <div className="mt-4 flex gap-2">
@@ -638,12 +665,12 @@ export default function WalletPage() {
               <button
                 type="button"
                 onClick={() => handleRedeem(selectedReward)}
-                disabled={session.points < selectedReward.cost}
+                disabled={balance < selectedReward.cost}
                 className={`min-h-[37px] flex-[1.4] rounded-full bg-[linear-gradient(105deg,#25ae72,#087749)] px-3 text-[10px] font-[700] text-white disabled:opacity-40 ${focusOnDark}`}
               >
-                {session.points >= selectedReward.cost
+                {balance >= selectedReward.cost
                   ? `Redeem · ${selectedReward.cost} coins`
-                  : `Need ${selectedReward.cost - session.points} more`}
+                  : `Need ${selectedReward.cost - balance} more`}
               </button>
             </div>
             <p className="mt-3 text-center text-[9px] text-[#93a098]">
@@ -676,12 +703,11 @@ export default function WalletPage() {
                 {redeemed.code}
               </p>
               <p className="mt-2 text-[9px] font-[700] text-[#7a6a1f]">
-                −{redeemed.reward.cost} Glocal Coins · balance {session.points}
+                −{redeemed.reward.cost} Glocal Coins · balance {balance}
               </p>
             </div>
             <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-[9px] text-[#93a098]">
-              <CircleAlert size={12} aria-hidden="true" /> Prototype only — coins were deducted from
-              your demo balance.
+              <CircleAlert size={12} aria-hidden="true" /> Prototype only — coins were deducted from your demo balance.
             </p>
             <button
               type="button"

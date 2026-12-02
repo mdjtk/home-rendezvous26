@@ -1,10 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Bell, Check, CheckCheck, ChevronRight, Trash2, X } from '@/components/icons';
 import { AppShell } from '@/components/AppShell';
 import { PageHeader } from '@/components/PageHeader';
+import { messageFromError } from '@/lib/api';
+import { dataAPI } from '@/lib/data-api';
 import { usePrototype } from '@/lib/prototype-store';
+import { getToken } from '@/lib/storage';
 import type { AppNotification } from '@/lib/types';
 
 const focusOnLight =
@@ -17,10 +20,77 @@ function categoryFor(id: string) {
 }
 
 export default function NotificationsPage() {
-  const { notifications, markNotificationRead, markAllNotificationsRead, clearNotifications } =
-    usePrototype();
+  const {
+    notifications: prototypeNotifications,
+    markNotificationRead: markPrototypeNotificationRead,
+    markAllNotificationsRead: markAllPrototypeNotificationsRead,
+    clearNotifications: clearPrototypeNotifications,
+  } = usePrototype();
+  const [remote, setRemote] = useState<AppNotification[] | null>(null);
+  const [error, setError] = useState('');
   const [detailId, setDetailId] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+
+  const notifications = remote ?? prototypeNotifications;
+  const isRemote = remote !== null;
+
+  const loadNotifications = useCallback(async () => {
+    if (!getToken()) return;
+
+    try {
+      const result = await dataAPI.getNotifications();
+      if (!result.status || !Array.isArray(result.data)) {
+        throw new Error(result.message ?? 'Unable to load notifications.');
+      }
+      setRemote(result.data);
+      setError('');
+    } catch (caught) {
+      setError(messageFromError(caught, 'Unable to load notifications.'));
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function load() {
+      // Defer so mounting the page does not set state directly inside the effect.
+      await Promise.resolve();
+      if (active) await loadNotifications();
+    }
+
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [loadNotifications]);
+
+  function markNotificationRead(id: string) {
+    if (isRemote) {
+      setRemote((prev) =>
+        prev ? prev.map((item) => (item.id === id ? { ...item, read: true } : item)) : prev,
+      );
+      void dataAPI.markNotificationRead(id).catch(() => undefined);
+      return;
+    }
+    markPrototypeNotificationRead(id);
+  }
+
+  function markAllNotificationsRead() {
+    if (isRemote) {
+      setRemote((prev) => (prev ? prev.map((item) => ({ ...item, read: true })) : prev));
+      void dataAPI.markAllNotificationsRead().catch(() => undefined);
+      return;
+    }
+    markAllPrototypeNotificationsRead();
+  }
+
+  function clearNotifications() {
+    if (isRemote) {
+      setRemote([]);
+      return;
+    }
+    clearPrototypeNotifications();
+  }
 
   const unread = notifications.filter((item) => !item.read).length;
   const detail = detailId
@@ -74,6 +144,12 @@ export default function NotificationsPage() {
             </span>
           ))}
         </div>
+
+        {error ? (
+          <p role="alert" className="mt-2 rounded-[12px] border border-[#F0D6D2] bg-[#FDF0EE] px-3 py-2 text-[9px] font-semibold text-[#A83D33]">
+            {error}
+          </p>
+        ) : null}
 
         {notifications.length === 0 ? (
           <div className="ar-card mt-3 flex flex-col items-center px-6 py-12 text-center">
